@@ -139,6 +139,36 @@ the two above.
 
   It is tighter where it sees channels too narrow for the hull, which the field takes as open. A sharper estimate
   barely cuts these searches, though: they cost about the same with the straight line.
+- **On full trips the distance field guides well but costs as much to build as it saves.** `TripBench` replays how
+  the router meets the branch's target links:
+  - each link is offered at the walk to its mooring plus its bound;
+  - the cheapest entry is taken, and its bound is raised until the leg is sailed;
+  - the route ends when a sailed leg is the cheapest entry.
+
+  The set is 360 trips, 348 with a route:
+  - starts: 5 towns, walking only (each reaches 7 moorings), and a "teleport anywhere" start that reaches all 60
+    moorings for nothing;
+  - targets: 6 sea targets, plus 4 open-sea tiles at least 80 tiles from any berth;
+  - each of raft, skiff and sloop at 2 tiles a tick;
+  - two fleets: one boat docked at Port Sarim, boarded there or at the 16 shipwrights, and a boat at every mooring.
+
+  Each guide was timed in three rounds, alternated per trip. Every trip costs the same under all three.
+
+  | 348 trips | total | worst | of which growing the field | legs sailed | nodes |
+  |---|---|---|---|---|---|
+  | distance field (the branch) | 80.8 s | 927 ms | 49.1 s | 368 | 36.8M |
+  | coarse grid or straight line | 80.8 s | 1728 ms | | 465 | 87.9M |
+  | straight line | 70.3 s | 1590 ms | | 523 | 91.4M |
+
+  Here, unlike from open water, the field is a much better guide: legs set out from cast-off tiles in harbours, where
+  the straight line points into land, and the field cuts the nodes 2.4×. On the 80 trips where it rules out a leg
+  without sailing it, it is fastest: 24.2 s against 30.9 s for the grid and 27.7 s for the straight line. It also halves
+  the worst trips, such as Lumbridge to open sea at 1580,2107 by skiff: 778 ms against 1.6–1.7 s.
+
+  Growing it takes 61% of its time, though, so overall it ties the grid and is 15% slower than the straight line. With
+  one boat and shipwrights it is 35% slower than the straight line, and it ties with a boat at every mooring. The
+  8×8-tile grid is too coarse to guide a leg out of a harbour: its nodes are close to the straight line's. It earns
+  its place only as the first bound.
 - **Free turns make jagged routes.** At 1.5 tiles a tick, the 21 routes have 1225 legs against this branch's 242. At 3
   tiles a tick (longer moves) the gap is smaller: 355 against 213.
 - **Unreachable targets.** The water bodies rule out 10 of its 12 in under 4 ms. These include a raft from Ardougne to
@@ -161,7 +191,8 @@ DEPS=<deps> ./harness/run.sh <shortest-path> PortedTests        # the plugin's s
 DEPS=<deps> ./harness/run.sh <shortest-path> Bench out.json 2 5 # time, nodes, legs per route (-DreachableOnly=true)
 DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> Ablation
 DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> TurnCost
-DEPS=<deps> ./harness/sailing-transports/run.sh <sailing-transports checkout> out.json 2 5   # JAVA_OPTS=-Dmode=line
+DEPS=<deps> ./harness/sailing-transports/run.sh <sailing-transports checkout> out.json 2 5   # JAVA_OPTS=-Dmode=line|grid
+DEPS=<deps> MAIN=TripBench ./harness/sailing-transports/run.sh <sailing-transports checkout> trips.json 1 3
 ```
 
 `<deps>` needs lombok, jsr305, jetbrains annotations, gson and slf4j jars, and `runelite-api/` (the

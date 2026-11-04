@@ -53,11 +53,12 @@ copy('pathfinder/CollisionMap.java', lambda s: strip_methods(s, r'PathfinderConf
 write('shortestpath/pathfinder/astar/SeaEnds.java', '''package shortestpath.pathfinder.astar;
 public interface SeaEnds { int NO_LINK = CostArithmetic.INF; }
 ''')
-write('shortestpath/pathfinder/sailing/SailingMooring.java', '''package shortestpath.pathfinder.sailing;
-public final class SailingMooring {
-    public int id() { return 0; }
-    public int[] dockingTiles() { return new int[0]; }
-}
+copy('pathfinder/sailing/SailingMooring.java')
+write('net/runelite/api/Quest.java', '''package net.runelite.api;
+public enum Quest { ; public String getName() { return ""; } }
+''')
+write('shortestpath/requirement/model/DestinationRequirements.java', '''package shortestpath.requirement.model;
+public final class DestinationRequirements { public static final DestinationRequirements EMPTY = new DestinationRequirements(); }
 ''')
 write('shortestpath/transport/TransportType.java', 'package shortestpath.transport;\npublic enum TransportType { SAILING_RAFT, SAILING_SKIFF, SAILING_SLOOP }\n')
 write('shortestpath/transport/Transport.java', 'package shortestpath.transport;\npublic class Transport {}\n')
