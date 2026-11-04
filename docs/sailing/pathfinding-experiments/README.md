@@ -225,6 +225,14 @@ Checked against the patched branch:
 
 Its Gradle build and full test suite were not run here: the build can't reach `repo.runelite.net`.
 
+What the tie-break costs elsewhere, on the patched branch against the branch, with the same routes and ticks either
+way:
+
+| search | branch | with the tie-break | nodes |
+|---|---|---|---|
+| a mooring-to-mooring leg, as drawn and as `sailingData` times it (88 legs, two runs) | 22.4–25.5 s | 29.6–31.3 s (+23–32%) | |
+| full trips from Lumbridge (58, `TripBench`, its distance field, median of 3) | 17.2 s, worst 1013 ms | 18.8 s, worst 1321 ms | +27% |
+
 ![Port Sarim to Catherby, skiff at 1.5 tiles a tick: the branch (80 legs) and with the tie-break (17), both 340 ticks](sailing-transports-tie-break.png)
 
 ## Can a drawn route be sailed as drawn?
