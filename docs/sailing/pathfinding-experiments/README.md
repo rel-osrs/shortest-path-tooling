@@ -6,7 +6,8 @@ plugin change is on `shortest-path` branch `ccr-cf883d95-l6xae4` (an unreachabil
 
 All numbers: the `sailing-routes` suite's 9 routes × 4 boats (none, raft, skiff, sloop) × 2 speeds (1.5, 3.0) = 72
 searches (60 reachable, 12 not), on a 4-core container, median of 3–5 runs after warm-up. Searches are single-threaded.
-Run-to-run noise is about ±5%, so only differences bigger than that are called out.
+Run-to-run noise is about ±5%, so only differences bigger than that are called out. The container's speed also drifts by
+10–15% over hours, so before/after figures come from runs alternated back to back.
 
 ## Why searches were slow
 
@@ -79,17 +80,58 @@ wins them back. Chosen: 1.05 and 2 tiles, 14% quicker and smoother than the turn
 
 | | before | after |
 |---|---|---|
-| worst unreachable search | 5.0 s | 216 ms |
-| unreachable searches, total (12) | 47.9 s | ~2 s |
-| worst reachable search | 288 ms | 177 ms |
-| reachable searches, total (60) | 3.47 s | 2.45 s |
+| worst unreachable search | 5.1 s | 218 ms |
+| unreachable searches, total (12) | 44.5 s | 1.8 s |
+| worst reachable search | 185–233 ms | 177–187 ms |
+| reachable searches, total (60) | 2.75–2.92 s | 2.37–2.49 s (−15%) |
 | legs / zigzags / 1-move legs | 871 / 238 / 176 | 679 / 158 / 66 |
 | distance sailed | 27442 | 27629 (+0.7%) |
+
+Reachable times are three alternated rounds. An earlier version of this table gave 3.47 s → 2.45 s: the two were
+measured hours apart, and the gain is about 15%, not 30%.
 
 ~2.7k tokens net (about 290 lines added including tests): `SailingReach` (new), a turn cost, a weighted estimate, and four
 measured speed-ups (per-heading hull shape slots instead of boxed `ConcurrentHashMap` keys, skipping targets out of the
 hull's reach before its shape, sorted goal arrays instead of a `HashSet`, and reading each tile's flags once when
 building blocked-tile bitmaps).
+
+## Against mpickering/sailing-transports
+
+That branch (at `a5c64b23`) folds sailing into the A\* router. A boat at sea sails to a target at sea by a direct link
+(`SailingSeaEnds`):
+- a check that the start's and target's bodies of water connect (precomputed per boat kind into the collision map);
+- a distance field (`SeaField`) grown out from the target;
+- a hull search (`SailingSolver`) towards the target, with the field as its estimate.
+
+Moves cost ticks, and turning is free. `harness/sailing-transports/` runs that link outside the router, the way
+`refineTarget` steps it, on the same routes. It covers only raft, skiff and sloop (that model needs a hull), with every
+part fitted. The branch's own (newer) collision map is used, and every figure comes from three rounds alternated with
+the two above.
+
+| 42 routes all four reach | original | this branch | sailing-transports | its solver alone, straight-line estimate |
+|---|---|---|---|---|
+| total | 1.79–1.88 s | 1.44–1.50 s | 4.30–4.82 s | 1.44–2.12 s |
+| worst | 183–233 ms | 159–185 ms | 406–472 ms | 145–292 ms |
+| growing the distance field | | | 2.85–2.89 s | |
+| nodes | 2.65M | 2.31M | 1.70M | 1.75M |
+| legs / zigzags / 1-move legs | 587 / 154 / 120 | 455 / 106 / 42 | 1580 / 661 / 788 | 1562 / 679 / 742 |
+| tiles sailed | 18096 | 18234 | 18427 | 18439 |
+
+- **The distance field costs more than it saves on these routes.** It is about 60% of the time, and it hardly cuts the
+  nodes: 1.70M against 1.75M for the straight line, and more than the straight line on three of the eight routes. Its
+  step costs are set low enough that no move is overestimated, which makes it weaker than the straight line in open
+  water. It can pay back when the straight line crosses a lot of land, or when one field serves many links in a query.
+- **Free turns make jagged routes.** At 1.5 tiles a tick, the 21 routes have 1225 legs against this branch's 242. At 3
+  tiles a tick (longer moves) the gap is smaller: 355 against 213.
+- **Unreachable targets.** The water bodies rule out 10 of its 12 in under 4 ms. These include a raft from Ardougne to
+  Port Tyras: that route crosses fetid and crystal-flecked water, which a raft can't take the parts for, and this branch
+  and the original sail it anyway because they don't model restricted water. The exception is a skiff into the Elid Delta:
+  - The layer puts the target's tiles in the skiff's open-sea body, linked to the start's.
+  - No skiff search arrives, at any speed from 0.5 to 8 tiles a tick, and a skiff set out from the target expands only
+    200–400 nodes before its search runs dry.
+  - So the search floods 2.4M nodes, 1.45–2.23 s, before it gives up. This branch takes 0.12–0.17 s for those searches.
+- Its `BoatHull` still looks shapes up by boxed `Long` keys in a `ConcurrentHashMap`, which the per-heading slots here
+  replaced.
 
 ## Reproducing
 
@@ -101,6 +143,7 @@ DEPS=<deps> ./harness/run.sh <shortest-path> PortedTests        # the plugin's s
 DEPS=<deps> ./harness/run.sh <shortest-path> Bench out.json 2 5 # time, nodes, legs per route (-DreachableOnly=true)
 DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> Ablation
 DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> TurnCost
+DEPS=<deps> ./harness/sailing-transports/run.sh <sailing-transports checkout> out.json 2 5   # JAVA_OPTS=-Dmode=line
 ```
 
 `<deps>` needs lombok, jsr305, jetbrains annotations, gson and slf4j jars, and `runelite-api/` (the
