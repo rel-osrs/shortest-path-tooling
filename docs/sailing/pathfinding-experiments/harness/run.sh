@@ -5,8 +5,8 @@
 #
 # DEPS holds lombok.jar, jsr305.jar, annotations.jar (org.jetbrains), gson.jar, slf4j.jar and runelite-api/ (the
 # runelite-api/src/main/java folder of a runelite/runelite checkout). Optional:
-#   OVERLAY=<folder>  sailing package files copied over the checkout's (../plugin-variant-tree for the variants)
-#   EXTRA=<folder>    more harness sources (variants/ or ablation/)
+#   OVERLAY=<folder>  sailing package files copied over the checkout's (../smoothing-tree for ablation/)
+#   EXTRA=<folder>    more harness sources (ablation/)
 #   KNOBS=1           make SailingCourse's limits and the search's turn cost settable (for ablation/)
 set -e
 H=$(cd "$(dirname "$0")" && pwd)

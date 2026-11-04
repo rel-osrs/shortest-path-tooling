@@ -1,4 +1,4 @@
-"""Makes the variant tree's SailingCourse limits and SailingSearch's turn cost settable, for ablation/."""
+"""Makes the smoothing tree's SailingCourse limits and SailingSearch's turn cost settable, for ablation/."""
 import re, sys
 d = sys.argv[1] + '/'
 p = d + 'SailingCourse.java'; s = open(p).read()

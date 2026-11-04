@@ -1,8 +1,8 @@
 # Sailing pathfinding experiments
 
-Goal: every sailing search under 1 second, with straighter routes, in as little code as possible. This folder holds
-the variants built to get there, how they compare, and the harness that measured them. The plugin change that came
-out of it is on `shortest-path` branch `ccr-cf883d95-l6xae4` (normal A\* + an unreachability proof + a turn cost).
+Goal: every sailing search under 1 second, with straighter routes, in as little code as possible, keeping the
+plugin's exact A\* tile search. This folder holds what was measured on the way and the harness that measured it. The
+plugin change is on `shortest-path` branch `ccr-cf883d95-l6xae4` (an unreachability proof + a turn cost).
 
 All numbers: the `sailing-routes` suite's 9 routes × 4 boats (none, raft, skiff, sloop) × 2 speeds (1.5, 3.0) = 72
 searches (60 reachable, 12 not), on a 4-core container, median of 3–5 runs after warm-up. Searches are single-threaded.
@@ -17,57 +17,6 @@ narrow for the hull, can't be reached, and the search found that out by flooding
 
 Searching *back* from the target settles it cheaply: the mainland's walkable land is 274k tiles (25 ms to flood), and
 from inside the Elid Delta a skiff or sloop can reach the target from only 35–352 tiles.
-
-## The four versions
-
-| | how it searches | built from | cache |
-|---|---|---|---|
-| **A\*** | the plugin's exact tile search (16 boat moves, hull swept per move), plus `SailingReach` | nothing | none |
-| **grid *S*** ("1/4 search space") | A\* over waypoints every *S* tiles with Best Path's 16 links, then the exact search kept to a band round that route | free-tile map | free-tile map |
-| **hpa1** (HPA\*) | clusters of 32×32 tiles, entrances on their borders, A\* over entrances, then the exact search kept to the clusters on that route | free-tile map | clusters |
-| **hpa4** (both) | the same HPA\*, but clusters of 8×8 waypoints of the *S*=4 grid | free-tile map | clusters |
-
-*S*=2 is a quarter of the tiles; Best Path's own spacing is 8 (a quarter of the waypoints of spacing 4), so 2, 4 and 8
-were all tried. The free-tile map treats the boat as a disk: radius 1 (raft, skiff, no hull) or 2 (sloop) tiles clear,
-from the hull's blocked-tile bitmaps. Every guided version falls back to plain A\* when its corridor doesn't lead to the
-target, so all of them stay exact (whole boat moves, hull checked), and all of them use `SailingReach`.
-
-### Results
-
-| version | reachable total | worst reachable | worst unreachable | worst, cold cache | longer | code added |
-|---|---|---|---|---|---|---|
-| **A\*** | 3291 ms | 246 ms | 275 ms | 269 ms | – | 0 |
-| grid2 | 3317 ms | 205 ms | 671 ms | 787 ms | +0.06% | ~2.5k tokens |
-| grid4 | 1887 ms | 127 ms | 601 ms | 692 ms | +0.01% | ~2.5k tokens |
-| grid8 | 2159 ms | 163 ms | 477 ms | 689 ms | 0% | ~2.5k tokens |
-| hpa1 | **1430 ms** | **106 ms** | 581 ms | 5545 ms | +0.09% | ~3.3k tokens |
-| hpa4 | 1783 ms | 122 ms | 507 ms | 790 ms | +0.13% | ~3.3k tokens |
-
-Code added is on top of the A\* change (~2.7k tokens net, chars ÷ 3.5); none of the guided versions fell back on a
-reachable route once their corner bug was fixed (below). Unreachable routes always fall back. These were measured
-before the turn cost below replaced the straightening pass; that changes all versions alike.
-
-### Differences
-
-- **Every version keeps every search under 1 s once warm.** Only A\* also does from cold, and only A\* has no session
-  state. None gets the 60 reachable searches under 1 s in total.
-- **grid2 doesn't pay:** its waypoint search (31k waypoints, ~180 ms on the longest route) costs as much as the exact
-  search it saves. grid4 is the sweet spot of the grids; grid8's corridor is coarse enough that the exact search inside
-  it does 30% more work.
-- **HPA\* on tiles is fastest warm but needs its clusters built first**: one flood per entrance across 1024 tiles per
-  cluster, 5.5 s cold on the longest route. It would need building at login (and memory to keep it). On the waypoint
-  grid (hpa4) a cluster is 64 cells, so it builds as it goes for ~25% more search time.
-- **Unreachable targets are worse with a guide:** its own search floods the abstraction before giving up (budgeted at
-  32k nodes), then the exact fallback proves the target unreachable anyway.
-- **The exact search inside the corridor dominates the guided versions** (16 hull checks per tile). Giving it a
-  distance-to-go field over the corridor's cells cut nodes 20–25% but made routes 3–9% longer (the cell steps overstate
-  distance, so the search turns greedy) and wasn't faster; dropped.
-- **Abstractions disagree with the exact search at corners.** The first link check sampled the line every half tile,
-  which slips diagonally between two blocked tiles; routes leaked across land (Port Sarim to Catherby went over
-  Asgarnia) and fell back. Stepping the line exactly as `SailingSearch.canSailLine` does fixed it.
-
-**Chosen: A\*** — it meets the 1 s goal with the least code and no precomputed or cached state; the guides halve the
-longest routes (250 → ~110 ms) for 2.5–3.3k more tokens. hpa4 is the one to add if that matters later.
 
 ## Path smoothing
 
@@ -135,13 +84,10 @@ the client and `PathfinderConfig` (`build_shim.py`) and compiles it with `javac`
 ```
 DEPS=<deps> ./harness/run.sh <shortest-path> PortedTests        # the plugin's sailing tests, ported
 DEPS=<deps> ./harness/run.sh <shortest-path> Bench out.json 2 5 # time, nodes, legs per route (-DreachableOnly=true)
-DEPS=<deps> OVERLAY=plugin-variant-tree EXTRA=harness/variants ./harness/run.sh <shortest-path> VariantBench out.json 3
-DEPS=<deps> OVERLAY=plugin-variant-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> Ablation
-DEPS=<deps> OVERLAY=plugin-variant-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> TurnCost
-python3 harness/vsum.py out.json   # summarise VariantBench
+DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> Ablation
+DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> TurnCost
 ```
 
 `<deps>` needs lombok, jsr305, jetbrains annotations, gson and slf4j jars, and `runelite-api/` (the
-`runelite-api/src/main/java` folder of a `runelite/runelite` checkout). `plugin-variant-tree/` is the sailing package
-as it was when the variants and the smoothing pass were measured: it adds the corridor hook (`SailingSearch.corridor`,
-`SailingPathfinder.restrictTo`) the guides use, and still has `SailingCourse`.
+`runelite-api/src/main/java` folder of a `runelite/runelite` checkout). `smoothing-tree/` is the sailing package as it
+was when the straightening pass was measured: it still has `SailingCourse`.

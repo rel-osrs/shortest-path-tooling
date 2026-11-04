@@ -223,7 +223,7 @@ public final class BoatHull
 	}
 
 	// The tiles of a region and plane that block a boat, one long per row, or null off the map
-	long[] regionRows(CollisionMap map, int regionX, int regionY, int z)
+	private long[] regionRows(CollisionMap map, int regionX, int regionY, int z)
 	{
 		final int index = regionIndex(regionX, regionY, z);
 		if (index < 0)

@@ -195,13 +195,6 @@ public class SailingPathfinder implements ActiveSearch
 		return false;
 	}
 
-	/** Keeps the search to these 8 by 8 tile cells (see {@link SailingSearch#cell}); null for anywhere. */
-	void restrictTo(java.util.BitSet cells, int[] field)
-	{
-		sailing.corridor = cells;
-		sailing.field = field;
-	}
-
 	public void cancel()
 	{
 		cancelled = true;

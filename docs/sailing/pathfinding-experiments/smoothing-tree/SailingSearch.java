@@ -38,10 +38,6 @@ final class SailingSearch
 	final SailingMoves moves;
 	/** The boat's hull, or {@code null} to keep only the boat's centre clear. */
 	final BoatHull hull;
-	/** The 8 by 8 tile cells ({@link #cell}) the search may sail into, or null for anywhere. */
-	java.util.BitSet corridor;
-	/** Cost left from each cell of a box, {min cell x, min cell y, width, costs...}, -1 unknown; null to measure. */
-	int[] field;
 	private final int[] targets;
 	// The targets plus their fallback tiles: the search can also end by landing on one of them
 	private final int[] goals;
@@ -221,14 +217,6 @@ final class SailingSearch
 	 */
 	int estimate(int x, int y)
 	{
-		if (field != null)
-		{
-			final int cx = (x >> 3) - field[0], cy = (y >> 3) - field[1];
-			if (cx >= 0 && cy >= 0 && cx < field[2] && cy * field[2] + cx + 3 < field.length && field[cy * field[2] + cx + 3] >= 0)
-			{
-				return field[cy * field[2] + cx + 3];
-			}
-		}
 		// Landing on a goal tile ends the search exactly; a target only needs the boat within
 		// arrival reach of it
 		double tilesLeft = Double.MAX_VALUE;
@@ -367,7 +355,7 @@ final class SailingSearch
 			final int dx = moves.dx(i);
 			final int dy = moves.dy(i);
 			final int neighborPacked = WorldPointUtil.packWorldPoint(x + dx, y + dy, z);
-			if (visited.get(neighborPacked, bankVisited) || corridor != null && !corridor.get(cell(x + dx, y + dy)))
+			if (visited.get(neighborPacked, bankVisited))
 			{
 				continue;
 			}
@@ -389,12 +377,6 @@ final class SailingSearch
 	int turnCost(int heading, int move)
 	{
 		return heading >= 0 && heading != moves.heading(move) ? SAILING_COST_PER_TURN : 0;
-	}
-
-	/** The 8 by 8 tile cell holding tile (x, y), as an index into {@link #corridor}. */
-	static int cell(int x, int y)
-	{
-		return (y >> 3) << 10 | x >> 3;
 	}
 
 	/**
