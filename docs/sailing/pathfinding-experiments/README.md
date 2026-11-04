@@ -227,6 +227,36 @@ Its Gradle build and full test suite were not run here: the build can't reach `r
 
 ![Port Sarim to Catherby, skiff at 1.5 tiles a tick: the branch (80 legs) and with the tie-break (17), both 340 ticks](sailing-transports-tie-break.png)
 
+## Can a drawn route be sailed as drawn?
+
+`../mechanics.md` describes how a boat really moves:
+- every tick on a heading moves the same quarter-tile step;
+- the boat turns one heading a tick, moving along each heading in between, and so usually changes sub-tile;
+- the game checks the hull at the boat's sub-tile.
+
+The branch's moves agree with the first rule. Its search, though, turns at once ("turning is free") and keeps the boat
+on one spot in its tile.
+
+`harness/sailing-transports/ReplayCheck.java` sails each drawn route by the game's rules:
+- the player sets each new heading on the tick the route turns;
+- the boat turns the shorter way;
+- it starts on its tile's centre, already at speed.
+
+For every tick, it measures how far the boat is from the drawn line, and checks the branch's hull at the boat's real
+sub-tile. The same 42 routes:
+
+| drawn by | routes a tile or more off the line | worst | routes whose hull meets a blocked tile, sailed for real | the same, following the drawn route exactly |
+|---|---|---|---|---|
+| the branch | 38 | 9.25 tiles | 34 | 0 |
+| the branch with the tie-break | 30 | 9.25 tiles | 31 | 0 |
+
+Each straight run points the right way. Each turn, though, leaves the boat shifted sideways for the rest of the
+leg, by up to several tiles at 3 tiles a tick, and the shifts add up. Followed exactly, no route meets a blocked tile;
+sailed with the game's turns, three in four do. Fewer turns help, but the route can only be drawn as the boat sails
+it if the search moves the boat as the game does: a heading and a sub-tile in its state, and at most one heading of
+turn a tick. The turning rule beyond two headings and the hull on diagonal headings are still unconfirmed
+(`../mechanics.md`).
+
 ## Reproducing
 
 The plugin's Gradle build needs `repo.runelite.net`; the harness doesn't. It copies the sailing search with stubs for
