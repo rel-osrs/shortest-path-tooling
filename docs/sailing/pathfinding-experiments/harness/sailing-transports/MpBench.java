@@ -11,8 +11,7 @@ import shortestpath.sailing.SeaArea;
 
 /**
  * mpickering/sailing-transports' search from a boat at sea to a target at sea, as SailingSeaEnds sails a direct link
- * (bodies-of-water check, SeaField estimate, the leg's search a step at a time as the bound rises); -Dmode=grid for the
- * hull's coarse grids (8-tile cells) or the straight line as the estimate instead; -Dmode=line
+ * (bodies-of-water check, SeaField estimate, the leg's search a step at a time as the bound rises), or with -Dmode=line
  * the solver alone with its straight-line estimate. Writes the same JSON as Bench.
  * Usage: MpBench out.json [warmup] [rounds]; -Dspeeds=1.5,3.0 and -Donly=<route name prefix> narrow it down
  */
@@ -95,7 +94,21 @@ public class MpBench
 								heading = leg.heading(i);
 							}
 						}
-						ticks = leg.costAt(leg.size() - 1);
+						// The moves' own ticks, without any turn charge the search added
+						SailingMoves moves = vessel.moves();
+						for (int i = 1; i < leg.size(); i++)
+						{
+							int ddx = WorldPointUtil.unpackWorldX(leg.point(i)) - WorldPointUtil.unpackWorldX(leg.point(i - 1));
+							int ddy = WorldPointUtil.unpackWorldY(leg.point(i)) - WorldPointUtil.unpackWorldY(leg.point(i - 1));
+							for (int m = 0; m < moves.size(); m++)
+							{
+								if (moves.heading(m) == leg.heading(i) && moves.dx(m) == ddx && moves.dy(m) == ddy)
+								{
+									ticks += moves.ticks(m);
+									break;
+								}
+							}
+						}
 					}
 					System.out.printf(Locale.ROOT, "%-42s %-5s %.1f %8.1f ms (field %6.1f) %8d nodes %s%n", r[0], boat, speed, med, fms[rounds / 2], n,
 						leg == null ? "NOT REACHED " + why : String.format(Locale.ROOT, "%5d ticks %4d legs %6.1f tiles", ticks, legs, tiles));

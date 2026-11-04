@@ -181,6 +181,38 @@ the two above.
 - Its `BoatHull` still looks shapes up by boxed `Long` keys in a `ConcurrentHashMap`, which the per-heading slots here
   replaced.
 
+## Straightening sailing-transports' routes
+
+Its search costs a move its ticks and nothing for turning, and ticks are whole numbers, so many routes tie. Which one
+wins is arbitrary, and it zigzags. `harness/sailing-transports/patch_turns.py` adds a turn charge to a local copy of
+its search, for measuring only:
+- costs are scaled by K (ticks × K), and each change of heading adds P;
+- the solver still takes and reports ticks;
+- with K = 1024 and P = 1 a turn only breaks ties: no route's ticks change.
+
+This is the same 42 at-sea routes (raft, skiff and sloop at 1.5 and 3 tiles a tick) on its real direct-link search
+(bodies check, distance field, hull search), in two alternated rounds:
+
+| turn charge | legs | zigzags | 1-move legs | ticks | tiles | time | worst |
+|---|---|---|---|---|---|---|---|
+| none (the branch) | 1580 | 661 | 788 | 8954 | 18427 | 4.88–5.19 s | 486–590 ms |
+| **tie-break only** | **533** | **126** | **93** | **8954** | **18431** | **5.26–5.33 s** | **494–545 ms** |
+| ¼ tick a turn | 532 | 119 | 90 | 8955 | 18436 | 5.31–5.39 s | 568–570 ms |
+| ½ tick a turn | 484 | 112 | 68 | 8975 | 18508 | 5.12–5.29 s | 461–517 ms |
+| 1 tick a turn | 420 | 81 | 36 | 9009 | 18578 | 5.55–5.73 s | 495–563 ms |
+| 2 ticks a turn | 368 | 51 | 11 | 9076 | 18735 | 5.00–6.24 s | 508–563 ms |
+
+The tie-break alone gives:
+- a third of the legs, and an eighth of the one-move jogs (at 1.5 tiles a tick, 1225 legs become 278);
+- exactly the same ticks on all 42 routes;
+- 35% more nodes and 3–8% more time, with every route still under 0.6 s.
+
+Because no time changes, the branch's model ("turning is free") and its transport times stay as they are. A charge
+of a tick a turn straightens further for 0.6% more ticks. That makes turning cost time in the model, so its legs
+would have to be timed again.
+
+![Port Sarim to Catherby, skiff at 1.5 tiles a tick: the branch (80 legs) and with the tie-break (17), both 340 ticks](sailing-transports-tie-break.png)
+
 ## Reproducing
 
 The plugin's Gradle build needs `repo.runelite.net`; the harness doesn't. It copies the sailing search with stubs for
@@ -193,6 +225,7 @@ DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.
 DEPS=<deps> OVERLAY=smoothing-tree EXTRA=harness/ablation KNOBS=1 ./harness/run.sh <shortest-path> TurnCost
 DEPS=<deps> ./harness/sailing-transports/run.sh <sailing-transports checkout> out.json 2 5   # JAVA_OPTS=-Dmode=line|grid
 DEPS=<deps> MAIN=TripBench ./harness/sailing-transports/run.sh <sailing-transports checkout> trips.json 1 3
+DEPS=<deps> TURNS=1 JAVA_OPTS="-DturnScale=1024 -DturnPenalty=1" ./harness/sailing-transports/run.sh <sailing-transports checkout> T-1-1.json 1 3
 ```
 
 `<deps>` needs lombok, jsr305, jetbrains annotations, gson and slf4j jars, and `runelite-api/` (the
