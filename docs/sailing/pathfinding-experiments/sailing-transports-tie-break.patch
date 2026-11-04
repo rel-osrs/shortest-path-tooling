@@ -1,0 +1,204 @@
+From 06407ce1b5cbcdc66b7475912b45c0c565fe4655 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 4 Nov 2026 15:58:43 +0000
+Subject: [PATCH] Prefer the straighter of equally quick sailing legs
+
+Moves cost whole ticks, so many legs take equally long, and which one the
+search kept was arbitrary: a leg could zigzag between equally quick
+headings. The search now counts costs in 1024ths of a tick and charges one
+unit for a change of heading. Turning stays free in ticks, so no leg takes
+longer and no transport's time changes; of equally quick legs, the one that
+turns less is kept. SailingSolver takes and gives ticks as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01PP3hgJVhuVD6xy9Q2RpftY
+---
+ docs/astar-pathfinder.md                      |  4 +++-
+ .../pathfinder/sailing/SailingSearch.java     | 24 ++++++++++++-------
+ .../pathfinder/sailing/SailingSolver.java     | 18 ++++++++------
+ .../pathfinder/sailing/SailingSolverTest.java | 15 ++++++++++++
+ 4 files changed, 45 insertions(+), 16 deletions(-)
+
+diff --git a/docs/astar-pathfinder.md b/docs/astar-pathfinder.md
+index 7cc8464e..f72e3579 100644
+--- a/docs/astar-pathfinder.md
++++ b/docs/astar-pathfinder.md
+@@ -77,7 +77,9 @@ state the model can reach.
+   the berth itself, a blocked dock tile, is never a boat state.
+ - **Sail** one move (`SailingMoves`): from a possible state to another, with
+   the hull's sweep along the move clear, for the move's ticks. Turning is
+-  free: the boat may take any heading before a move.
++  free: the boat may take any heading before a move. Of two routes that take
++  equally many ticks, though, the search keeps the one that turns less
++  (`SailingSearch`), so a leg doesn't zigzag.
+ - **Dock** from any possible state within docking range of a mooring the boat
+   fits and the player meets the requirements of: the player is on the
+   mooring's land tile, for the docking ticks.
+diff --git a/src/main/java/shortestpath/pathfinder/sailing/SailingSearch.java b/src/main/java/shortestpath/pathfinder/sailing/SailingSearch.java
+index d1145098..3cc8a668 100644
+--- a/src/main/java/shortestpath/pathfinder/sailing/SailingSearch.java
++++ b/src/main/java/shortestpath/pathfinder/sailing/SailingSearch.java
+@@ -23,11 +23,17 @@ import shortestpath.pathfinder.SplitFlagMap;
+  * It also remembers the cheapest cost each tile has been queued at, so that a tile is only queued again when a route
+  * reaches it for less — or when a costlier move would arrive on a heading none has tried: a dearer one would only be
+  * dequeued once the tile is done.
++ * <p>
++ * Costs are counted in {@link #UNITS_PER_TICK}ths of a tick, and a change of heading costs one unit. Turning stays
++ * free in ticks, but of two routes that take equally many ticks the search keeps the one that turns less, so a leg
++ * doesn't zigzag between equally quick headings. {@link SailingSolver} turns costs back into ticks.
+  */
+ final class SailingSearch
+ {
+ 	/** An estimate meaning no end of the search can be reached from the tile: the move there isn't queued. */
+ 	static final int NO_ROUTE = Integer.MAX_VALUE;
++	/** Cost units per tick. A leg would need this many turns before they outweighed a tick. */
++	static final int UNITS_PER_TICK = 1024;
+ 
+ 	private static final int REGION_SHIFT = Integer.numberOfTrailingZeros(REGION_SIZE);
+ 	private static final int REGION_MASK = REGION_SIZE - 1;
+@@ -175,10 +181,11 @@ final class SailingSearch
+ 		return false;
+ 	}
+ 
+-	/** The estimate for {@code tile}: a lower bound on the ticks left, or {@link #NO_ROUTE}. */
++	/** The estimate for {@code tile}: a lower bound on the ticks left, in cost units, or {@link #NO_ROUTE}. */
+ 	int estimate(int tile)
+ 	{
+-		return estimate.applyAsInt(tile);
++		int ticks = estimate.applyAsInt(tile);
++		return ticks == NO_ROUTE ? NO_ROUTE : ticks * UNITS_PER_TICK;
+ 	}
+ 
+ 	/**
+@@ -254,20 +261,21 @@ final class SailingSearch
+ 	}
+ 
+ 	/**
+-	 * Adds the moves from {@code node} on tile (x, y, z) to {@code out}, each costing its ticks. Sailing moves are
+-	 * different lengths, so they are queued by cost. A tile is only queued again if a route reaches it for less, since
+-	 * a dearer one would only be dequeued once the tile is done — or if a dearer move would arrive on a heading none
+-	 * has tried, since the cheapest route's facing may not cover a target. The cost check comes first, as it costs less
+-	 * than the hull's. The whole hull must fit along the move.
++	 * Adds the moves from {@code node} on tile (x, y, z) to {@code out}, each costing its ticks, and a unit more if it
++	 * turns. Sailing moves are different lengths, so they are queued by cost. A tile is only queued again if a route
++	 * reaches it for less, since a dearer one would only be dequeued once the tile is done — or if a dearer move would
++	 * arrive on a heading none has tried, since the cheapest route's facing may not cover a target. The cost check
++	 * comes first, as it costs less than the hull's. The whole hull must fit along the move.
+ 	 */
+ 	void addNeighbors(CollisionMap map, PrimitiveIntList out, int node, int x, int y, int z, NodeGraph graph)
+ 	{
+ 		int costSoFar = graph.cost(node);
+ 		int from = WorldPointUtil.packWorldPoint(x, y, z);
++		int heading = arrivalHeading(graph, node);
+ 		for (int i = 0; i < moves.size(); i++)
+ 		{
+ 			int dx = moves.dx(i), dy = moves.dy(i);
+-			int cost = moves.ticks(i);
++			int cost = moves.ticks(i) * UNITS_PER_TICK + (heading >= 0 && moves.heading(i) != heading ? 1 : 0);
+ 			// Whether the hull passes over a target on this move: the search has then arrived, wherever it ends
+ 			boolean arrives = arrivingMoves != null && arrivedByMove(from, i) != WorldPointUtil.UNDEFINED;
+ 			// A tile queued for no more already has its route; settled tiles are among them
+diff --git a/src/main/java/shortestpath/pathfinder/sailing/SailingSolver.java b/src/main/java/shortestpath/pathfinder/sailing/SailingSolver.java
+index c3536f1e..7304fe00 100644
+--- a/src/main/java/shortestpath/pathfinder/sailing/SailingSolver.java
++++ b/src/main/java/shortestpath/pathfinder/sailing/SailingSolver.java
+@@ -22,6 +22,9 @@ import shortestpath.pathfinder.NodeGraph;
+  * Every state is a boat tile; the boat's heading on it is the move that reached it. A tile is settled once, except
+  * that a costlier move arriving on a heading whose hull covers a target is still taken.
+  * <p>
++ * Costs in and out are ticks. Inside, the search counts finer units, so that turns can break ties between equally quick
++ * routes ({@link SailingSearch#UNITS_PER_TICK}).
++ * <p>
+  * One solver is one search: it holds the search's node graph until {@link #release}.
+  */
+ public final class SailingSolver
+@@ -131,10 +134,11 @@ public final class SailingSolver
+ 		if (released) return NodeGraph.NO_NODE;
+ 		int estimate = sailing.estimate(tile);
+ 		if (estimate == NO_ROUTE) return NodeGraph.NO_NODE;
+-		int node = graph.createWeightedTile(tile, NodeGraph.NO_NODE, cost, estimate, BankVisitState.CARRIED, -1);
++		int units = cost * SailingSearch.UNITS_PER_TICK;
++		int node = graph.createWeightedTile(tile, NodeGraph.NO_NODE, units, estimate, BankVisitState.CARRIED, -1);
+ 		pending.add(node);
+ 		int x = WorldPointUtil.unpackWorldX(tile), y = WorldPointUtil.unpackWorldY(tile), z = WorldPointUtil.unpackWorldPlane(tile);
+-		sailing.setQueuedCost(x, y, z, cost);
++		sailing.setQueuedCost(x, y, z, units);
+ 		return node;
+ 	}
+ 
+@@ -155,7 +159,7 @@ public final class SailingSolver
+ 	{
+ 		if (released) return EXHAUSTED;
+ 		int head = pending.peek();
+-		return head == NodeGraph.NO_NODE ? EXHAUSTED : graph.compareCost(head);
++		return head == NodeGraph.NO_NODE ? EXHAUSTED : graph.compareCost(head) / SailingSearch.UNITS_PER_TICK;
+ 	}
+ 
+ 	/**
+@@ -191,7 +195,7 @@ public final class SailingSolver
+ 			int previous = graph.previous(node);
+ 			if (query.estimate() != null && previous != NodeGraph.NO_NODE)
+ 			{
+-				int estimate = query.estimate().applyAsInt(packed);
++				int estimate = sailing.estimate(packed);
+ 				if (estimate == NO_ROUTE) continue;
+ 				if (estimate > graph.differentialCost(node))
+ 				{
+@@ -295,7 +299,7 @@ public final class SailingSolver
+ 			points[i] = graph.packedPosition(at);
+ 			int move = graph.moveIndex(at);
+ 			headings[i] = move < 0 ? -1 : query.moves().heading(move);
+-			costs[i] = graph.cost(at);
++			costs[i] = graph.cost(at) / SailingSearch.UNITS_PER_TICK;
+ 		}
+ 		// Costs from the leg's own start, which a source can set out from at a cost
+ 		int base = costs[0];
+@@ -309,10 +313,10 @@ public final class SailingSolver
+ 		return graph.packedPosition(node);
+ 	}
+ 
+-	/** The cost of reaching {@code node}. */
++	/** The cost of reaching {@code node}, in ticks. */
+ 	public int cost(int node)
+ 	{
+-		return graph.cost(node);
++		return graph.cost(node) / SailingSearch.UNITS_PER_TICK;
+ 	}
+ 
+ 	/**
+diff --git a/src/test/java/shortestpath/pathfinder/sailing/SailingSolverTest.java b/src/test/java/shortestpath/pathfinder/sailing/SailingSolverTest.java
+index 41084c41..17c013a5 100644
+--- a/src/test/java/shortestpath/pathfinder/sailing/SailingSolverTest.java
++++ b/src/test/java/shortestpath/pathfinder/sailing/SailingSolverTest.java
+@@ -16,6 +16,7 @@ public class SailingSolverTest
+ 	private static final int UNKAH_HARBOUR = WorldPointUtil.packWorldPoint(3143, 2847, 0);
+ 	private static final int TOP_OF_ELID_DELTA = WorldPointUtil.packWorldPoint(3273, 2738, 0);
+ 	private static final int PORT_SARIM_BAY = WorldPointUtil.packWorldPoint(3045, 3180, 0);
++	private static final int SEA_SOUTH_WEST_OF_PORT_SARIM = WorldPointUtil.packWorldPoint(2948, 3074, 0);
+ 
+ 	private static CollisionMap map()
+ 	{
+@@ -80,6 +81,20 @@ public class SailingSolverTest
+ 			solve(true, UNKAH_HARBOUR, TOP_OF_ELID_DELTA).cost());
+ 	}
+ 
++	@Test
++	public void ofEquallyQuickLegsTheOneThatTurnsLessIsKept()
++	{
++		// Open water: many legs take the same ticks, and without the tie-break the one found turns 20 times
++		SailingLeg leg = solve(true, PORT_SARIM_BAY, SEA_SOUTH_WEST_OF_PORT_SARIM);
++		assertEquals(ticks(leg, SailingMoves.forSpeed(1.5)), leg.cost());
++		int turns = 0;
++		for (int i = 2; i < leg.size(); i++)
++		{
++			if (leg.heading(i) != leg.heading(i - 1)) turns++;
++		}
++		assertTrue(turns + " turns", turns <= 4);
++	}
++
+ 	@Test
+ 	public void reportsMooringsInCostOrderOnce()
+ 	{
+-- 
+2.43.0
+

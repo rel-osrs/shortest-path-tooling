@@ -211,6 +211,20 @@ Because no time changes, the branch's model ("turning is free") and its transpor
 of a tick a turn straightens further for 0.6% more ticks. That makes turning cost time in the model, so its legs
 would have to be timed again.
 
+`sailing-transports-tie-break.patch` implements it on the branch (at `a5c64b23`), with a test and a line in its
+design doc. Its four files change by 45 lines added and 16 removed:
+- `SailingSearch` counts costs in 1024ths of a tick and charges one unit a turn;
+- `SailingSolver` takes and gives ticks as before.
+
+Checked against the patched branch:
+- its `SailingSolverTest` passes, with a stand-in for `TestWorldData`; the new test fails without the patch, where
+  that leg turns 20 times;
+- 230 legs from `transports/sailing_*.tsv`, re-sailed at every speed they were timed at, take exactly the table's
+  ticks;
+- the 42 routes above give the tie-break row exactly.
+
+Its Gradle build and full test suite were not run here: the build can't reach `repo.runelite.net`.
+
 ![Port Sarim to Catherby, skiff at 1.5 tiles a tick: the branch (80 legs) and with the tie-break (17), both 340 ticks](sailing-transports-tie-break.png)
 
 ## Reproducing
