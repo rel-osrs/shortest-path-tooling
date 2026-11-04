@@ -60,18 +60,33 @@ A turn cost in the search beats the whole pass for one constant: 1.5 tiles per h
 per tile and heading, so with a real turn cost it is no longer exactly optimal; the 0.4% is that, and buys the
 straighter route. Chosen; the straightening pass is gone.
 
+## Overstating the estimate
+
+With the turn cost in, weighting the search's straight-line estimate makes it head for the target rather than widen:
+
+| estimate weight, turn cost | reachable total | worst | legs | zigzags | 1-move | tiles |
+|---|---|---|---|---|---|---|
+| 1.0, 1.5 tiles | 2.9–3.1 s | 229 ms | 698 | 169 | 78 | 27559 |
+| 1.05, 1.5 tiles | 2.5–2.7 s | 181 ms | 727 | | | 27569 |
+| 1.1, 1.5 tiles | 2.0 s | 150 ms | 762 | | | 27626 |
+| **1.05, 2 tiles** | **2.45 s** | **182 ms** | **679** | **158** | **66** | **27629** |
+| 1.1, 2.5 tiles | 2.2–2.3 s | 163 ms | 676 | 136 | 51 | 27737 |
+
+A weight alone buys speed with legs (a greedier search hugs the first coast it meets); raising the turn cost with it
+wins them back. Chosen: 1.05 and 2 tiles, 14% quicker and smoother than the turn cost alone for 0.25% further.
+
 ## Final plugin change
 
 | | before | after |
 |---|---|---|
-| worst unreachable search | 5.0 s | 250 ms |
-| unreachable searches, total (12) | 47.9 s | 2.1 s |
-| worst reachable search | 288 ms | 290 ms |
-| reachable searches, total (60) | 3.47 s | 3.36 s |
-| legs / zigzags / 1-move legs | 871 / 238 / 176 | 698 / 169 / 78 |
-| distance sailed | 27442 | 27559 (+0.4%) |
+| worst unreachable search | 5.0 s | 216 ms |
+| unreachable searches, total (12) | 47.9 s | ~2 s |
+| worst reachable search | 288 ms | 177 ms |
+| reachable searches, total (60) | 3.47 s | 2.45 s |
+| legs / zigzags / 1-move legs | 871 / 238 / 176 | 679 / 158 / 66 |
+| distance sailed | 27442 | 27629 (+0.7%) |
 
-~2.7k tokens net (291 lines added including tests, 18 removed): `SailingReach` (new), a turn cost, and four
+~2.7k tokens net (about 290 lines added including tests): `SailingReach` (new), a turn cost, a weighted estimate, and four
 measured speed-ups (per-heading hull shape slots instead of boxed `ConcurrentHashMap` keys, skipping targets out of the
 hull's reach before its shape, sorted goal arrays instead of a `HashSet`, and reading each tile's flags once when
 building blocked-tile bitmaps).
