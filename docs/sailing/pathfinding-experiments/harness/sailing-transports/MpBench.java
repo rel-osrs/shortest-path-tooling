@@ -11,7 +11,8 @@ import shortestpath.sailing.SeaArea;
 
 /**
  * mpickering/sailing-transports' search from a boat at sea to a target at sea, as SailingSeaEnds sails a direct link
- * (bodies-of-water check, SeaField estimate, the leg's search a step at a time as the bound rises), or with -Dmode=line
+ * (bodies-of-water check, SeaField estimate, the leg's search a step at a time as the bound rises); -Dmode=grid for the
+ * hull's coarse grids (8-tile cells) or the straight line as the estimate instead; -Dmode=line
  * the solver alone with its straight-line estimate. Writes the same JSON as Bench.
  * Usage: MpBench out.json [warmup] [rounds]; -Dspeeds=1.5,3.0 and -Donly=<route name prefix> narrow it down
  */
@@ -66,7 +67,7 @@ public class MpBench
 						fieldNanos = 0;
 						why = "";
 						long s = System.nanoTime();
-						leg = "line".equals(mode) ? line(map, waters, vessel, start, target) : field(map, waters, vessel, start, target);
+						leg = "line".equals(mode) ? line(map, waters, vessel, start, target) : "grid".equals(mode) ? grid(map, waters, vessel, start, target) : field(map, waters, vessel, start, target);
 						if (i >= warmup) { ms[i - warmup] = (System.nanoTime() - s) / 1e6; fms[i - warmup] = fieldNanos / 1e6; }
 						n = nodes;
 					}
@@ -192,6 +193,63 @@ public class MpBench
 		{
 			if (solver != null) solver.release();
 		}
+	}
+
+	/**
+	 * The bodies check, then the solver guided by the hull's coarse grids (SeaGrid, 8-tile cells, as cellTicks bounds
+	 * a target link) or the straight line, whichever is more. The grids are made once per boat kind; per query only
+	 * their cell distances from the target.
+	 */
+	static SailingLeg grid(CollisionMap map, SailingWaters waters, SailingVessel vessel, int start, int target)
+	{
+		BoatHull hull = vessel.hull();
+		SailingMoves moves = vessel.moves();
+		int[] from = startTiles(map, waters, vessel, hull, start);
+		if (from.length == 0)
+		{
+			why = "(start not a boat state)";
+			return null;
+		}
+		SeaTargets targets = new SeaTargets(map, waters, new int[] {target});
+		if (!targets.reachable(vessel, hull, from))
+		{
+			why = "(no link: bodies of water)";
+			return null;
+		}
+		long f0 = System.nanoTime();
+		HullSea sea = waters.forHull(map, vessel, hull);
+		short[][] cells = sea.arrivalDistances(target, hull.arrivalReach(moves));
+		fieldNanos += System.nanoTime() - f0;
+		SeaGrid axis = sea.axisGrid(), rotated = sea.rotatedGrid();
+		double reach = hull.reach() + Math.sqrt(2) / 2, top = moves.topSpeed();
+		double cheb = moves.chebyshevSpeed(), manh = moves.manhattanSpeed();
+		int tx = WorldPointUtil.unpackWorldX(target), ty = WorldPointUtil.unpackWorldY(target);
+		SailingSolver solver = new SailingSolver(map, SailingQuery.of(moves, hull).withTargets(new int[] {target})
+			.withEstimate(tile ->
+			{
+				double line = Math.max(0, Math.hypot(WorldPointUtil.unpackWorldX(tile) - tx, WorldPointUtil.unpackWorldY(tile) - ty) - reach) / top;
+				int a = axis.cell(tile), r = rotated.cell(tile);
+				if (a < 0 || r < 0) return (int) line;
+				int da = cells[0][a], dr = cells[1][r];
+				if (da == SeaGrid.UNREACHED || dr == SeaGrid.UNREACHED) return SailingSolver.NO_ROUTE;
+				double grid = Math.max(SeaGrid.CELL * (da - 1) / cheb, SeaGrid.CELL * (dr - 1) / manh);
+				return (int) Math.max(line, Math.max(0, grid));
+			})
+			.landingOn(waters.landing(map, vessel, hull)));
+		solver.castOff(from, 0);
+		SailingLeg[] leg = new SailingLeg[1];
+		solver.advance(Integer.MAX_VALUE - 1, () -> ++nodes < 0, new SailingSolver.Listener()
+		{
+			@Override
+			public boolean target(int t, int node)
+			{
+				leg[0] = solver.leg(node, t);
+				return false;
+			}
+		});
+		solver.release();
+		if (leg[0] == null) why = "(search exhausted)";
+		return leg[0];
 	}
 
 	/** The solver alone, heading straight for the target, no field and no bodies check. */

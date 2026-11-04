@@ -3,8 +3,8 @@
 #
 #   DEPS=<folder> ./run.sh <sailing-transports checkout> <out.json> [warmup] [rounds]
 #
-# DEPS as for ../run.sh. JAVA_OPTS: -Dmode=line (the solver alone, straight-line estimate, no bodies check),
-# -Dspeeds=1.5,2.0 and -Donly=<route name prefix>.
+# DEPS as for ../run.sh. JAVA_OPTS: -Dmode=grid (coarse-grid estimate), -Dmode=line (the solver alone, straight-line
+# estimate, no bodies check), -Dspeeds=1.5,2.0 and -Donly=<route name prefix>.
 set -e
 H=$(cd "$(dirname "$0")" && pwd)
 : "${DEPS:?set DEPS, see ../run.sh}"

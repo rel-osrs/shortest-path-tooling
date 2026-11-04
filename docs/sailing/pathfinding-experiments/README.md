@@ -121,6 +121,24 @@ the two above.
   nodes: 1.70M against 1.75M for the straight line, and more than the straight line on three of the eight routes. Its
   step costs are set low enough that no move is overestimated, which makes it weaker than the straight line in open
   water. It can pay back when the straight line crosses a lot of land, or when one field serves many links in a query.
+- **A coarse grid does the field's job for a few milliseconds.** The branch already keeps 8×8-tile grids of each hull's
+  water (`SeaGrid`, made once per boat kind in about 260 ms). It uses them only for a mooring link's first bound. As the
+  hull search's estimate instead (the more of that bound and the straight line), on the same routes in two alternated
+  rounds:
+
+  | estimate | total | worst | nodes | making it |
+  |---|---|---|---|---|
+  | straight line | 1.5–1.9 s | 132–303 ms | 1.80M | |
+  | distance field | 5.1–5.6 s | 457–557 ms | 1.75M | 3.1–3.4 s |
+  | coarse grid or straight line | 1.79–1.83 s | 152–178 ms | 1.70M | 0.11 s (2.5 ms a query) |
+
+  Every route costs the same ticks under all three. The grid's bound at the start is as tight as the field's:
+  - Port Sarim to Catherby: 316 against 290, of 340 real;
+  - Ardougne to Port Tyras: 652 against 628, of 714;
+  - Musa Point to Corsair Cove: 376 against 434, of 448.
+
+  It is tighter where it sees channels too narrow for the hull, which the field takes as open. A sharper estimate
+  barely cuts these searches, though: they cost about the same with the straight line.
 - **Free turns make jagged routes.** At 1.5 tiles a tick, the 21 routes have 1225 legs against this branch's 242. At 3
   tiles a tick (longer moves) the gap is smaller: 355 against 213.
 - **Unreachable targets.** The water bodies rule out 10 of its 12 in under 4 ms. These include a raft from Ardougne to
